@@ -1,0 +1,15 @@
+# Cấu hình Cilium CNI + kube-proxy replacement + Ingress Controller cho Kind
+kubeProxyReplacement: true
+k8sServiceHost: lab3-control-plane
+k8sServicePort: 6443
+
+operator:
+  replicas: 1
+
+ingressController:
+  enabled: true
+  loadbalancerMode: shared
+  hostNetwork:
+    enabled: true
+    httpPort: 30080
+    httpsPort: 30443

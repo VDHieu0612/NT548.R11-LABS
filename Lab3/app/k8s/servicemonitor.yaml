@@ -1,0 +1,19 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: lab3-microservices
+  namespace: demo-app
+  labels:
+    # Khớp với serviceMonitorSelector của kube-prometheus-stack (release=monitoring)
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - demo-app
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: lab3-microservices
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

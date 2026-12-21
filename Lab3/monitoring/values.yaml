@@ -1,0 +1,59 @@
+# =============================================================================
+# Lab 03 - Câu 1: Cấu hình Helm kube-prometheus-stack
+# Chart: prometheus-community/kube-prometheus-stack
+# Chart Version: 96.9.1 (App Version: v0.96.0)
+# Lưu ý: Không lưu token hoặc mật khẩu trực tiếp trong file này.
+# =============================================================================
+
+defaultRules:
+  create: true
+
+# 1. Prometheus Operator & Prometheus
+prometheusOperator:
+  enabled: true
+
+prometheus:
+  enabled: true
+  prometheusSpec:
+    retention: 2d
+    # Chọn ServiceMonitor và PrometheusRule có label `release: monitoring`
+    serviceMonitorSelectorNilUsesHelmValues: true
+    ruleSelectorNilUsesHelmValues: true
+    # Cho phép quét ServiceMonitor và PrometheusRule từ mọi namespace (VD: demo-app)
+    serviceMonitorNamespaceSelector: {}
+    ruleNamespaceSelector: {}
+
+# 2. Alertmanager (Câu 4 sẽ bổ sung secret Slack/Email qua AlertmanagerConfig hoặc values)
+alertmanager:
+  enabled: true
+
+# 3. Grafana (Mật khẩu lấy từ Kubernetes Secret `grafana-admin-secret`)
+grafana:
+  enabled: true
+  admin:
+    existingSecret: grafana-admin-secret
+    userKey: admin-user
+    passwordKey: admin-password
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+
+# 4. Node Exporter & kube-state-metrics
+nodeExporter:
+  enabled: true
+
+kubeStateMetrics:
+  enabled: true
+
+# Tắt scrape control-plane nội bộ không mở port trên Kind để tránh cảnh báo giả
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false

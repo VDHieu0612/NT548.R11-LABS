@@ -1,0 +1,34 @@
+# 1. ClusterIssuer self-signed dùng để cấp Root CA nội bộ
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: lab3-selfsigned
+spec:
+  selfSigned: {}
+---
+# 2. Certificate Root CA (trong namespace cert-manager)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: lab3-root-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: lab3-root-ca
+  secretName: lab3-root-ca
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: lab3-selfsigned
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+# 3. ClusterIssuer dùng Root CA để ký chứng chỉ TLS cho 3 giao diện
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: lab3-ca
+spec:
+  ca:
+    secretName: lab3-root-ca
