@@ -26,7 +26,15 @@ prometheus:
 # 2. Alertmanager (Câu 4 sẽ bổ sung secret Slack/Email qua AlertmanagerConfig hoặc values)
 alertmanager:
   enabled: true
+  
+  alertmanagerSpec:
+      alertmanagerConfigSelector:
+        matchLabels:
+          release: monitoring
 
+      alertmanagerConfigNamespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: demo-app
 # 3. Grafana (Mật khẩu lấy từ Kubernetes Secret `grafana-admin-secret`)
 grafana:
   enabled: true

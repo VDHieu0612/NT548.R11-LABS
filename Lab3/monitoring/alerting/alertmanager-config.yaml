@@ -1,0 +1,54 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+
+metadata:
+  name: lab3-alertmanager-config
+  namespace: demo-app
+  labels:
+    release: monitoring
+
+spec:
+  route:
+    receiver: slack-and-email
+
+    groupBy:
+      - alertname
+      - namespace
+
+    groupWait: 10s
+    groupInterval: 1m
+    repeatInterval: 10m
+
+    matchers:
+      - name: project
+        value: lab3
+        matchType: "="
+
+  receivers:
+    - name: slack-and-email
+
+      slackConfigs:
+        - apiURL:
+            name: lab3-alert-secrets
+            key: slack-webhook
+          channel: "#lab3-alerts"
+          sendResolved: true
+          title: "[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}"
+          text: |
+            {{ range .Alerts }}
+            *Severity:* {{ .Labels.severity }}
+            *Summary:* {{ .Annotations.summary }}
+            *Description:* {{ .Annotations.description }}
+            {{ end }}
+
+      emailConfigs:
+        - to: "24520030@gm.uit.edu.vn"
+          from: "doanphucthanhle@gmail.com"
+          smarthost: "smtp.gmail.com:587"
+          authUsername: "doanphucthanhle@gmail.com"
+          authIdentity: "doanphucthanhle@gmail.com"
+          authPassword:
+            name: lab3-alert-secrets
+            key: smtp-password
+          requireTLS: true
+          sendResolved: true
