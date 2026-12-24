@@ -11,7 +11,7 @@
 |:---:|:---|:---:|:---|:---:|
 | 1 | **Võ Duy Hiếu (Leader)** | `23520498` | - Dựng K8s Cluster với **Cilium CNI**<br>- **Câu 1 (2đ):** Triển khai `kube-prometheus-stack` bằng Helm (`values.yaml`)<br>- **Câu 2 (2đ):** Cài `cert-manager`, `ClusterIssuer` self-signed & **Cilium Ingress TLS**<br>- **Câu 3 (2đ):** Triển khai **3 Microservices** (`/metrics` HTTP) & **`ServiceMonitor`** | ✅ Hoàn thành |
 | 2 | **Lê Đoàn Phúc Thanh** | `24520030` | - **Câu 4 (2đ):** Triển khai `PrometheusRule`, Alertmanager | ✅ Hoàn thành |
-| 3 | **Hoàng Lê Nhật Minh** | `23520926` | - **Câu 5 (2đ):** Triển khai 2 Grafana Dashboards (JSON + ConfigMap) | ⏳ Đang triển khai |
+| 3 | **Hoàng Lê Nhật Minh** | `23520926` | - **Câu 5 (2đ):** Triển khai 2 Grafana Dashboards (JSON + ConfigMap) | ✅ Hoàn thành |
 
 ---
 
@@ -35,9 +35,13 @@ Lab3/
 ├── monitoring/                        # Câu 1: Helm kube-prometheus-stack
 │   ├── namespace.yaml                 # Namespace monitoring
 │   ├── values.yaml                    # Cấu hình Helm release (không chứa mật khẩu/token)
-│   └── alerting/                      # Câu 3: Alert
-│       ├── prometheus-rules.yaml      # 3 custom alert rules
-│       └── alertmanager-config.yaml   # Slack & Email notifications
+│   ├── alerting/                      # Câu 4: Alert
+│   │   ├── prometheus-rules.yaml      # 3 custom alert rules
+│   │   └── alertmanager-config.yaml   # Slack & Email notifications
+│   └── dashboards/                    # Câu 5: Grafana Dashboards
+│       ├── cluster-overview.json      # Dashboard 1: Hạ tầng Kubernetes Cluster
+│       ├── microservices.json         # Dashboard 2: Ứng dụng Microservices
+│       └── kustomization.yaml         # Đóng gói 2 file JSON thành 2 ConfigMap
 ├── ingress-tls/                       # Câu 2: cert-manager & Cilium Ingress TLS
 │   ├── cert-manager-bootstrap.yaml    # ClusterIssuer self-signed & Root CA
 │   ├── certificates.yaml              # 3 Certificate TLS cho 3 hostname
@@ -323,3 +327,56 @@ docker start lab3-control-plane
 kubectl get nodes
 kubectl get pods -A
 ```
+
+## 🚀 HƯỚNG DẪN TRIỂN KHAI (CÂU 5)
+
+Hai dashboard được lưu dạng JSON và đóng gói thành ConfigMap có label `grafana_dashboard: "1"`. Sidecar của Grafana (đã bật trong `monitoring/values.yaml`) tự phát hiện ConfigMap và nạp dashboard, không cần import thủ công.
+
+| Dashboard | Nội dung | Bộ lọc |
+|---|---|---|
+| **NT548 Lab 3 - Hạ tầng Kubernetes Cluster** | Node Ready, trạng thái pod, CPU, bộ nhớ, ổ đĩa, mạng, tài nguyên theo namespace, container khởi động lại | Node, Namespace |
+| **NT548 Lab 3 - Ứng dụng Microservices** | Service sẵn sàng, target UP, request/s, tỷ lệ lỗi 5xx, độ trễ P50/P95/P99, thống kê theo endpoint, replica, CPU và bộ nhớ so với limit | Service |
+
+Biểu đồ tỷ lệ lỗi và độ trễ P95 theo endpoint dùng cùng công thức và ngưỡng với `Lab3HighErrorRate` và `Lab3HighLatency` ở Câu 4. Thời điểm cảnh báo firing được đánh dấu trên các biểu đồ của dashboard Microservices.
+
+### Bước 12: Triển khai 2 dashboard
+Chạy tại thư mục gốc của repository:
+
+```powershell
+kubectl apply -k Lab3/monitoring/dashboards
+kubectl -n monitoring get configmap -l app.kubernetes.io/part-of=lab3-monitoring
+
+# Xác nhận sidecar đã ghi 2 file dashboard
+kubectl -n monitoring logs deploy/monitoring-grafana -c grafana-sc-dashboard --tail=20
+```
+
+Đăng nhập Grafana bằng tài khoản trong Secret `grafana-admin-secret`, rồi mở:
+- `https://grafana.lab3.local:8443/d/nt548-lab3-cluster`
+- `https://grafana.lab3.local:8443/d/nt548-lab3-microservices`
+
+### Bước 13: Tạo traffic và kiểm tra dashboard
+Mở terminal thứ nhất:
+
+```powershell
+kubectl -n demo-app port-forward svc/api-gateway 8088:8080
+```
+
+Mở terminal thứ hai, tạo traffic trong khoảng 3 phút, gồm request bình thường, chậm và lỗi:
+
+```powershell
+1..180 | ForEach-Object {
+  foreach ($path in "products", "orders", "slow", "error") {
+    curl.exe -s -o NUL "http://localhost:8088/api/$path"
+  }
+  Start-Sleep -Milliseconds 500
+}
+```
+
+Kết quả cần đạt trên dashboard Microservices:
+- **Service sẵn sàng** là 3 và **Target UP** là 5.
+- **Tỷ lệ lỗi 5xx** của `api-gateway` vượt đường ngưỡng 10%.
+- **Độ trễ P95** của `/api/slow` vượt đường ngưỡng 500 ms.
+- **Cảnh báo đang firing** tăng lên sau khi vượt ngưỡng liên tục 30 giây.
+
+### Cập nhật dashboard
+Dashboard nạp từ ConfigMap không lưu trực tiếp được trên giao diện. Sau khi chỉnh thử, export JSON, ghi đè file tương ứng trong `Lab3/monitoring/dashboards/` và chạy lại lệnh `kubectl apply -k`.
