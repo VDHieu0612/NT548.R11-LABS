@@ -10,8 +10,8 @@
 | STT | Thành viên thực hiện | MSSV | Nhiệm vụ đảm nhiệm | Trạng thái |
 |:---:|:---|:---:|:---|:---:|
 | 1 | **Võ Duy Hiếu (Leader)** | `23520498` | - Dựng K8s Cluster với **Cilium CNI**<br>- **Câu 1 (2đ):** Triển khai `kube-prometheus-stack` bằng Helm (`values.yaml`)<br>- **Câu 2 (2đ):** Cài `cert-manager`, `ClusterIssuer` self-signed & **Cilium Ingress TLS**<br>- **Câu 3 (2đ):** Triển khai **3 Microservices** (`/metrics` HTTP) & **`ServiceMonitor`** | ✅ Hoàn thành |
-| 2 | **Lê Đoàn Phúc Thanh** | `24520030` | - **Câu 4 (2đ) / Câu 5 (2đ):** Phối hợp triển khai `PrometheusRule`, Alertmanager & 2 Grafana Dashboards (JSON + ConfigMap) | ⏳ Đang triển khai |
-| 3 | **Hoàng Lê Nhật Minh** | `23520926` | - **Câu 4 (2đ) / Câu 5 (2đ):** Phối hợp triển khai `PrometheusRule`, Alertmanager & 2 Grafana Dashboards (JSON + ConfigMap)<br>- Hoàn thiện `README.md` & Báo cáo Word | ⏳ Đang triển khai |
+| 2 | **Lê Đoàn Phúc Thanh** | `24520030` | - **Câu 4 (2đ):** Triển khai `PrometheusRule`, Alertmanager | ✅ Hoàn thành |
+| 3 | **Hoàng Lê Nhật Minh** | `23520926` | - **Câu 5 (2đ):** Triển khai 2 Grafana Dashboards (JSON + ConfigMap) | ⏳ Đang triển khai |
 
 ---
 
@@ -34,7 +34,10 @@ Lab3/
 │   └── cilium-values.yaml             # Bật kubeProxyReplacement & Cilium Ingress Controller
 ├── monitoring/                        # Câu 1: Helm kube-prometheus-stack
 │   ├── namespace.yaml                 # Namespace monitoring
-│   └── values.yaml                    # Cấu hình Helm release (không chứa mật khẩu/token)
+│   ├── values.yaml                    # Cấu hình Helm release (không chứa mật khẩu/token)
+│   └── alerting/                      # Câu 3: Alert
+│       ├── prometheus-rules.yaml      # 3 custom alert rules
+│       └── alertmanager-config.yaml   # Slack & Email notifications
 ├── ingress-tls/                       # Câu 2: cert-manager & Cilium Ingress TLS
 │   ├── cert-manager-bootstrap.yaml    # ClusterIssuer self-signed & Root CA
 │   ├── certificates.yaml              # 3 Certificate TLS cho 3 hostname
@@ -150,3 +153,173 @@ kubectl get --raw "/api/v1/namespaces/demo-app/services/api-gateway:http/proxy/a
 kubectl get --raw "/api/v1/namespaces/demo-app/services/api-gateway:http/proxy/metrics" | Select-String "http_request" | Select-Object -First 15
 ```
 Sau đó mở `https://prometheus.lab3.local:8443/targets` (hoặc truy vấn `up{namespace="demo-app"}`) để xác nhận cả 5/5 targets đều ở trạng thái **`UP`**.
+
+## 🚀 HƯỚNG DẪN TRIỂN KHAI (CÂU 4)
+
+### Bước 6: Triển khai PrometheusRule
+
+Xây dựng 3 quy tắc cảnh báo tùy chỉnh cho ứng dụng microservices:
+
+| Alert Rule | Điều kiện kích hoạt | Severity | Duration |
+|---|---|---|---|
+| Lab3AppUnavailable | Deployment không còn replica khả dụng | critical | 30s |
+| Lab3HighErrorRate | Tỷ lệ HTTP 5xx vượt 10% | critical | 30s |
+| Lab3HighLatency | P95 latency vượt 500 ms | warning | 30s |
+
+```cmd
+kubectl apply -f Lab3/monitoring/alerting/prometheus-rules.yaml
+kubectl get prometheusrule -n demo-app
+```
+
+Truy cập https://prometheus.lab3.local:8443/alerts và kiểm tra nhóm
+`lab3.microservices` chứa đầy đủ 3 alert rule.
+
+### Bước 7: Cấu hình Slack và Email
+
+#### 7.1. Slack Incoming Webhook
+
+1. Tạo Slack Workspace và channel `#lab3-alerts`.
+2. Truy cập https://api.slack.com/apps.
+3. Tạo Slack App và bật Incoming Webhooks.
+4. Chọn Add New Webhook to Workspace và cấp quyền cho channel.
+5. Lưu lại Webhook URL.
+
+#### 7.2. Gmail SMTP
+
+1. Bật xác minh hai bước cho tài khoản Google.
+2. Truy cập https://myaccount.google.com/apppasswords.
+3. Tạo App Password dành riêng cho Alertmanager.
+
+SMTP sử dụng `smtp.gmail.com:587` với TLS.
+
+#### 7.3. Tạo Kubernetes Secret
+
+Sử dụng Python để nhập thông tin xác thực mà không ghi trực tiếp
+chúng vào lịch sử lệnh:
+
+```cmd
+python -c "import getpass,json,subprocess; s={'apiVersion':'v1','kind':'Secret','metadata':{'name':'lab3-alert-secrets','namespace':'demo-app'},'type':'Opaque','stringData':{'slack-webhook':getpass.getpass('Slack Webhook: '),'smtp-password':getpass.getpass('Gmail App Password: ').replace(' ','')}}; subprocess.run(['kubectl','apply','--server-side','-f','-'],input=json.dumps(s),text=True,check=True)"
+```
+
+Kiểm tra Secret:
+
+```cmd
+kubectl describe secret lab3-alert-secrets -n demo-app
+```
+
+> Không lưu Slack Webhook URL, Gmail App Password hoặc mật khẩu
+> Grafana trực tiếp trong mã nguồn hay values.yaml.
+
+### Bước 8: Triển khai AlertmanagerConfig
+
+Cập nhật địa chỉ Email gửi, Email nhận và Slack channel trong file
+`Lab3/monitoring/alerting/alertmanager-config.yaml`.
+
+```cmd
+kubectl apply -f Lab3/monitoring/alerting/alertmanager-config.yaml
+```
+
+Cập nhật Helm release để Alertmanager nhận diện cấu hình mới:
+
+```cmd
+helm upgrade monitoring prometheus-community/kube-prometheus-stack --version 96.9.1 --namespace monitoring --values Lab3/monitoring/values.yaml --wait --timeout 10m
+```
+
+Kiểm tra:
+
+```cmd
+kubectl get alertmanagerconfig -n demo-app
+kubectl get pods -n monitoring
+helm list -n monitoring
+```
+
+Truy cập https://alertmanager.lab3.local:8443/#/status để kiểm tra
+cấu hình Alertmanager.
+
+### Bước 9: Kiểm thử cảnh báo
+
+#### 9.1. Application Unavailable
+
+Mô phỏng tình trạng order-service ngừng hoạt động:
+
+```cmd
+kubectl scale deployment order-service --replicas=0 -n demo-app
+```
+
+Chờ cảnh báo `Lab3AppUnavailable` chuyển sang Firing và kiểm tra
+thông báo trên Slack, Email.
+
+Khôi phục service:
+
+```cmd
+kubectl scale deployment order-service --replicas=1 -n demo-app
+kubectl rollout status deployment/order-service -n demo-app
+```
+
+#### 9.2. High Error Rate
+
+Mở terminal thứ nhất để port-forward API Gateway:
+
+```cmd
+kubectl port-forward svc/api-gateway 8080:8080 -n demo-app
+```
+
+Mở terminal thứ hai và tạo liên tục HTTP request lỗi:
+
+```cmd
+for /L %i in (1,1,180) do @(curl.exe -s http://localhost:8080/api/error & timeout /t 1 /nobreak >nul)
+```
+
+Kiểm tra cảnh báo `Lab3HighErrorRate` chuyển sang Firing.
+
+#### 9.3. High Latency
+
+Tiếp tục sử dụng port-forward từ bước trước:
+
+```cmd
+for /L %i in (1,1,180) do @(curl.exe -s http://localhost:8080/api/slow & timeout /t 1 /nobreak >nul)
+```
+
+Kiểm tra cảnh báo `Lab3HighLatency` chuyển sang Firing.
+
+### Bước 10: Kiểm tra kết quả
+
+- Prometheus: https://prometheus.lab3.local:8443/alerts
+- Alertmanager: https://alertmanager.lab3.local:8443
+- Slack: Channel `#lab3-alerts`.
+- Email: Hộp thư đã cấu hình trong AlertmanagerConfig.
+
+Kết quả cần đạt:
+
+- Cả 3 custom alert rule được Prometheus nhận diện.
+- Các alert chuyển từ Inactive sang Pending và Firing khi xảy ra lỗi.
+- Alertmanager gửi thông báo thành công qua Slack và Email.
+- Alert trở về Inactive sau khi khắc phục sự cố.
+- Thông báo Resolved được gửi đến người quản trị.
+
+### Bước 11: Dọn dẹp sau kiểm thử
+
+Dừng port-forward và các tác vụ tạo request bằng Ctrl + C.
+
+Khôi phục trạng thái ứng dụng:
+
+```cmd
+kubectl scale deployment api-gateway --replicas=2 -n demo-app
+kubectl scale deployment product-service --replicas=2 -n demo-app
+kubectl scale deployment order-service --replicas=1 -n demo-app
+kubectl get pods -n demo-app
+```
+
+Tạm dừng toàn bộ Kind Cluster khi không sử dụng:
+
+```cmd
+docker stop lab3-control-plane
+```
+
+Khởi động lại cluster khi cần:
+
+```cmd
+docker start lab3-control-plane
+kubectl get nodes
+kubectl get pods -A
+```
