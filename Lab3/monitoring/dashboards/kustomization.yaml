@@ -1,0 +1,21 @@
+# Câu 5: đóng gói 2 dashboard JSON thành 2 ConfigMap để Grafana sidecar tự nạp.
+# Triển khai: kubectl apply -k Lab3/monitoring/dashboards
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+
+configMapGenerator:
+  - name: lab3-dashboard-cluster
+    files:
+      - cluster-overview.json
+  - name: lab3-dashboard-microservices
+    files:
+      - microservices.json
+
+generatorOptions:
+  # Giữ tên ConfigMap cố định để apply lại sẽ cập nhật thay vì tạo bản mới
+  disableNameSuffixHash: true
+  labels:
+    # Khớp grafana.sidecar.dashboards trong monitoring/values.yaml
+    grafana_dashboard: "1"
+    app.kubernetes.io/part-of: lab3-monitoring
